@@ -22,33 +22,17 @@ Least Privilege IAM is implemented across the infrastructure to enforce security
 
 ## Start up
 
-Locally:
+Set REPO_URL in .env file
 
 ```bash
 docker compose up
+
+cd infra
+terraform init -reconfigure -backend-config=envs/dev.backend.hcl
+terraform plan -var-file=envs/dev.tfvars -var image_tag=<tag>
 
 #access website
 http://localhost:4566/order-system-website/orders.html
 ```
 
 ![Frontend display](docs/frontend_display.png)
-
-Replace `provider.tf` with configuration below for aws cloud deployment:
-
-```tf
-#provider.tf
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 6.0"
-    }
-  }
-
-  required_version = ">= 1.5.0"
-}
-
-provider "aws" {
-  region = "us-east-1"
-}
-```
