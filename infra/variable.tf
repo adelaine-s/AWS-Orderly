@@ -4,7 +4,7 @@ variable "prefix" {
 }
 
 variable "region" {
-  type        = string
+  type = string
 }
 
 variable "image_tag" {

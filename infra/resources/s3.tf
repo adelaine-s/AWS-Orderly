@@ -2,7 +2,7 @@ resource "aws_s3_bucket" "website" {
   bucket = "${var.prefix}-order-system-website"
 
   lifecycle {
-    prevent_destroy = true 
+    prevent_destroy = true
   }
 }
 
