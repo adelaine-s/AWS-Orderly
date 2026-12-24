@@ -10,6 +10,7 @@ variable "region" {
 variable "image_tag" {
   description = "Tag of the lambda images in ECR"
   type        = string
+  default     = "bootstrap"
 }
 
 variable "aws_endpoint" {

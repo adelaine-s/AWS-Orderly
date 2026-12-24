@@ -72,11 +72,11 @@ pipeline {
                         sh '''
                             terraform init -input=false
                             terraform apply -auto-approve -input=false -var aws_endpoint="$FLOCI_ENDPOINT" \
-                                -target=module.resources.aws_ecr_repository.img_repo
+                                -target=aws_ecr_repository.img_repo
                         '''
                         script {
-                            env.ECR_URL = sh(script: 'terraform output -raw ecr_repository_url', returnStdout: true).trim()
-                            env.ECR_REPO = env.ECR_URL.tokenize('/').last()
+                            env.ECR_REPO = "${env.TF_VAR_prefix}-img-repo"
+                            env.ECR_URL = sh(script: 'aws ecr describe-repositories ${FLOCI_ENDPOINT:+--endpoint-url "$FLOCI_ENDPOINT"} --repository-names "$TF_VAR_prefix-img-repo" --query "repositories[0].repositoryUri" --output text', returnStdout: true).trim()
 
                             if (params.ENV == 'dev') {
                                 env.GROUP_ID = sh(script: 'aws sts get-caller-identity ${FLOCI_ENDPOINT:+--endpoint-url "$FLOCI_ENDPOINT"} --query Account --output text', returnStdout: true).trim()
