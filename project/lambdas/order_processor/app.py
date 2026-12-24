@@ -1,9 +1,10 @@
 import json, os, boto3 
 
-ENDPOINT = os.environ["FLOCI_ENDPOINT"]
-db = boto3.resource("dynamodb", endpoint_url=ENDPOINT, region_name="us-east-1")
+ENDPOINT = os.environ.get("FLOCI_ENDPOINT") or None
 
-sns=boto3.client("sns", endpoint_url=ENDPOINT, region_name="us-east-1")
+db = boto3.resource("dynamodb", endpoint_url=ENDPOINT, region_name=os.environ["REGION"])
+sns=boto3.client("sns", endpoint_url=ENDPOINT, region_name=os.environ["REGION"])
+
 TOPIC_ARN= os.environ["SNS_TOPIC_ARN"]
 
 ORDERS = db.Table("orders")

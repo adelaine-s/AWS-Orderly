@@ -1,5 +1,5 @@
 resource "aws_apigatewayv2_api" "http-api" {
-  name          = "api-gw-http"
+  name          = "${var.prefix}-api-gw-http"
   protocol_type = "HTTP"
 
   cors_configuration {
@@ -73,6 +73,3 @@ resource "aws_lambda_permission" "apigw_invoke_core" {
   source_arn    = "${aws_apigatewayv2_api.http-api.execution_arn}/*/*"
 }
 
-output "apigateway_url" {
-  value = "${aws_apigatewayv2_api.http-api.api_endpoint}/${aws_apigatewayv2_stage.dev.name}"
-}

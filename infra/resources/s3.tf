@@ -1,5 +1,5 @@
 resource "aws_s3_bucket" "website" {
-  bucket = "order-system-website"
+  bucket = "${var.prefix}-order-system-website"
 
   lifecycle {
     prevent_destroy = true 
@@ -51,6 +51,3 @@ resource "aws_s3_bucket_policy" "website" {
   depends_on = [aws_s3_bucket_public_access_block.website]
 }
 
-output "website_url" {
-  value = "http://${aws_s3_bucket_website_configuration.website.website_endpoint}"
-}

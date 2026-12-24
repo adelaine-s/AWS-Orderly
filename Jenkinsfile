@@ -1,124 +1,106 @@
+def withAwsCreds(Closure body) {
+    withCredentials([
+        aws(
+            credentialsId: env.AWS_CREDENTIALS_ID,
+            accessKeyVariable: 'AWS_ACCESS_KEY_ID',
+            secretKeyVariable: 'AWS_SECRET_ACCESS_KEY'
+        )
+    ]) {
+        withEnv(["AWS_DEFAULT_REGION=${env.TF_VAR_region}"]) {
+            body()
+        }
+    }
+}
+
 pipeline {
-    agent any
+    agent {
+        label 'docker-agent'
+    }
+
+    parameters {
+        choice(name: 'ENV', choices: ['dev', 'prod'])
+    }
 
     options {
         timeout(time: 10, unit: 'MINUTES')
     }
 
     environment {
-        AWS_ACCESS_KEY_ID = "aws-floci"
-        AWS_SECRET_ACCESS_KEY = "aws-floci-secret"
-        AWS_DEFAULT_REGION = "us-east-1"
-        FLOCI_ENDPOINT = 'http://floci:4566'
+        FLOCI_ENDPOINT      = "${params.ENV == 'dev' ? 'http://floci:4566' : ''}"
+        AWS_CREDENTIALS_ID  = "${params.ENV == 'prod' ? 'aws-prod' : 'aws-floci'}"
+
+        TF_VAR_region       = "us-east-1"
+        TF_VAR_prefix       = "aws-orderly-000"
     }
 
     stages {
-        stage("Checkout") {
-            steps { 
-                sh 'cp -r /mnt/project/* .'
-             }
-        }
-
-        stage('Install UV and python dependencies') {
-            steps {
-                script {
-                    env.PATH = "/var/jenkins_home/.local/bin:${env.PATH}"
+        stage('Pre pipeline') {
+            parallel {
+                stage("Verify floci is running") {
+                    when { expression { params.ENV == 'dev' } }
+                    steps {
+                        sh 'curl -so /dev/null -w "%{http_code}" $FLOCI_ENDPOINT'
+                    }
                 }
-                
-                sh 'command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh'
-                dir('project') {
-                    sh 'uv sync --frozen'
+
+                stage("Terraform plan") {
+                    steps {
+                        dir("infra") {
+                            sh '''
+                            terraform fmt -check -recursive
+                            terraform init
+                            terraform validate
+                            '''
+                        }
+                    }
                 }
-            }
-        }
-        
-        stage("Install terraform") {
-            steps {
-                sh '''
-                    mkdir -p "$HOME/.local/bin"
-                    cd "$HOME/.local/bin"
 
-                    if [ ! -x terraform ]; then
-                        curl -fsSLo terraform.zip "https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_aarch64.zip"
-                        unzip -o terraform.zip
-                        rm terraform.zip
-                    fi
-
-                    ./terraform version
-                '''
-            }
-        }
-        
-        stage("Install docker") {
-            steps {
-                sh '''
-                    mkdir -p "$HOME/.local/bin"
-                    cd "$HOME/.local/bin"
-
-                    if [ ! -x docker ]; then
-                        curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/aarch64/docker-27.3.1.tgz"
-                        tar -xzf docker.tgz
-                        mv docker/docker . #move docker cli 
-                        rm -rf docker docker.tgz #remove everything else
-                    fi
-
-                    ./docker --version
-                '''
-            }
-        }
-        
-        stage("Install aws cli") {
-            steps {
-                sh '''
-                    mkdir -p "$HOME/.local/bin" "$HOME/.local/aws-cli"
-                    cd "$HOME/.local"
-
-                    curl -fsSLo awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip"
-                    unzip -q awscliv2.zip
-
-                    ./aws/install -i "$HOME/.local/aws-cli" -b "$HOME/.local/bin" --update
-
-                    rm -rf aws awscliv2.zip
-                    
-                    ./bin/aws --version
-                '''
-            }
-        }
-
-        stage("Verify floci is running") {
-            steps {
-                sh 'curl -so /dev/null -w "%{http_code}" http://floci:4566'
+                stage('Install dependencies') {
+                    steps {
+                        dir('project') {
+                            sh 'uv sync --frozen'
+                        }
+                    }
+                }
             }
         }
 
         stage("Initialize ECR") {
             steps {
                 dir("infra") {
-                    sh 'terraform init -input=false'
-                    sh 'terraform apply -auto-approve -input=false -target=aws_ecr_repository.img_repo'
-                    script {
-                        env.ECR_URL = sh(script: 'terraform output -raw ecr_repository_url', returnStdout: true).trim()
-                        env.GROUP_ID = sh(script: 'aws sts get-caller-identity --endpoint-url "$FLOCI_ENDPOINT" --query Account --output text', returnStdout: true).trim()
-                        env.ECR_URL = "localhost:4566/${GROUP_ID}/${AWS_DEFAULT_REGION}/img_repo"
-                        sh 'echo "ECR_URL=$ECR_URL"'
+                    withAwsCreds {
+                        sh '''
+                            terraform init -input=false
+                            terraform apply -auto-approve -input=false -var aws_endpoint="$FLOCI_ENDPOINT" \
+                                -target=module.resources.aws_ecr_repository.img_repo
+                        '''
+                        script {
+                            env.ECR_URL = sh(script: 'terraform output -raw ecr_repository_url', returnStdout: true).trim()
+                            env.ECR_REPO = env.ECR_URL.tokenize('/').last()
+
+                            if (params.ENV == 'dev') {
+                                env.GROUP_ID = sh(script: 'aws sts get-caller-identity ${FLOCI_ENDPOINT:+--endpoint-url "$FLOCI_ENDPOINT"} --query Account --output text', returnStdout: true).trim()
+                                env.ECR_URL = "localhost:4566/${env.GROUP_ID}/${env.TF_VAR_region}/${env.ECR_REPO}"
+                            }
+                        }
                     }
                 }
             }
         }
-        
+
         stage("Build image") {
             steps {
                 script {
                     env.IMAGE_TAG = "build-${env.BUILD_NUMBER}"
                 }
-                dir("project"){
+                dir("project") {
                     sh 'docker build -t "$ECR_URL:core-$IMAGE_TAG" lambdas/core'
                     sh 'docker build -t "$ECR_URL:order-processor-$IMAGE_TAG" lambdas/order_processor'
                 }
             }
         }
 
-        stage("Scan image"){
+        stage("Scan image") {
             steps {
                 sh '''
                     for IMG in core order-processor; do
@@ -136,74 +118,78 @@ pipeline {
             }
         }
 
-        stage("Push image to ECR"){
+        stage("Push image to ECR") {
             steps {
-                sh '''
-                    aws ecr get-login-password --endpoint-url "$FLOCI_ENDPOINT" --region us-east-1 \
-                        | docker login --username AWS --password-stdin localhost:4566
+                withAwsCreds {
+                    sh '''
+                        aws ecr get-login-password ${FLOCI_ENDPOINT:+--endpoint-url "$FLOCI_ENDPOINT"} | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
 
-                    docker push "$ECR_URL:core-$IMAGE_TAG"
-                    docker push "$ECR_URL:order-processor-$IMAGE_TAG"
-                '''
+                        docker push "$ECR_URL:core-$IMAGE_TAG"
+                        docker push "$ECR_URL:order-processor-$IMAGE_TAG"
+                    '''
+                }
             }
         }
 
         stage('Deploy infrastructure') {
             steps {
-                dir('infra') {
-                    sh 'terraform apply -auto-approve -input=false -var image_tag=$IMAGE_TAG'
-                    script {
-                        env.APIGATEWAY_URL = sh(script: 'terraform output -raw apigateway_url', returnStdout: true).trim()
-                        env.API_ID = env.APIGATEWAY_URL.replaceFirst('^https://', '').tokenize('.')[0]
-                        echo "API_ID=${env.API_ID}"
+                withAwsCreds {
+                    dir('infra') {
+                        sh 'terraform apply -auto-approve -input=false -var aws_endpoint="$FLOCI_ENDPOINT" -var image_tag=$IMAGE_TAG'
+                        script {
+                            env.APIGATEWAY_URL = sh(script: 'terraform output -raw apigateway_url', returnStdout: true).trim()
+                            env.API_ID = env.APIGATEWAY_URL.replaceFirst('^https://', '').tokenize('.')[0]
+
+                            env.WEBSITE_BUCKET  = sh(script: 'terraform output -raw website_url', returnStdout: true).trim().replaceFirst('^https?://', '').tokenize('.')[0]
+                            
+                            env.API_BROWSER_URL = params.ENV == 'dev' ? "http://localhost:4566/restapis/${env.API_ID}/dev/_user_request_" : env.APIGATEWAY_URL
+                            env.API_TEST_URL    = params.ENV == 'dev' ? "http://floci:4566/restapis/${env.API_ID}/dev/_user_request_" : env.APIGATEWAY_URL
+                        }
                     }
                 }
             }
         }
 
         stage("Add seed data") {
+            when { expression { params.ENV == 'dev' } }
             steps {
-                dir("project/script") {
-                    sh 'uv run --frozen python seed_data.py'
+                withAwsCreds {
+                    dir("project/script") {
+                        sh 'uv run --frozen python seed_data.py'
+                    }
                 }
             }
         }
-        
 
-        stage ("API testing") {
+        stage("API testing") {
             steps {
                 dir('project/script') {
-                    sh '''
-                        BASE_URL="$FLOCI_ENDPOINT/restapis/$API_ID/dev/_user_request_" #API URL
-
-                        for i in $(seq 1 12); do
-                            CODE=$(curl -so /dev/null -w "%{http_code}" "$BASE_URL/products")
-
-                            echo "Attempt $i: HTTP $CODE"
-
-                            [ "$CODE" = "200" ] && break
-                            sleep 5
-                        done
-
-                        BASE_URL="$BASE_URL" uv run --frozen pytest -v test_api.py
-                    '''
+                    sh 'BASE_URL="$API_TEST_URL" uv run --frozen pytest -v test_api.py'
                 }
             }
         }
 
         stage("Deploy frontend") {
             steps {
-                sh '''
-                    API_URL="http://localhost:4566/restapis/$API_ID/dev/_user_request_"
+                withAwsCreds {
+                    sh '''
+                        sed -i "s|const API_URL = \\"\\";|const API_URL = \\"$API_BROWSER_URL\\";|" frontend/script/*.js
 
-                    sed -i "s|const API_URL = \\"\\";|const API_URL = \\"$API_URL\\";|" frontend/*.html
-
-                    aws s3 sync frontend/ s3://order-system-website \
-                        --endpoint-url "$FLOCI_ENDPOINT" \
-                        --delete \
-                        --exclude "*" --include "*.html"
-                '''
+                        aws s3 sync frontend/ s3://$WEBSITE_BUCKET ${FLOCI_ENDPOINT:+--endpoint-url "$FLOCI_ENDPOINT"} \
+                            --delete
+                    '''
+                }
             }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                docker rmi "$ECR_URL:core-$IMAGE_TAG" || true
+                docker rmi "$ECR_URL:order-processor-$IMAGE_TAG" || true
+                docker logout "${ECR_URL%%/*}" || true
+            '''
         }
     }
 }

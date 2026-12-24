@@ -8,26 +8,26 @@ terraform {
 }
 
 provider "aws" {
-  region = "us-east-1"
-  access_key = "aws-floci"
-  secret_key = "aws-floci-secret"
+  region = var.region
 
-  skip_credentials_validation = true
-  skip_metadata_api_check = true
-  skip_requesting_account_id = true 
-  s3_use_path_style = true
+  # Floci-only workarounds: switched off when talking to real AWS
+  skip_credentials_validation = var.aws_endpoint != ""
+  skip_metadata_api_check     = var.aws_endpoint != ""
+  skip_requesting_account_id  = var.aws_endpoint != ""
+  s3_use_path_style           = var.aws_endpoint != ""
 
+  # Empty aws_endpoint = real AWS
   endpoints {
-    dynamodb = "http://floci:4566"
-    secretsmanager = "http://floci:4566"
-    lambda = "http://floci:4566"
-    apigateway = "http://floci:4566"
-    apigatewayv2 = "http://floci:4566"
-    ecr = "http://floci:4566"
-    iam = "http://floci:4566"
-    sts = "http://floci:4566"
-    sqs = "http://floci:4566"
-    sns = "http://floci:4566"
-    s3 = "http://floci:4566"
+    dynamodb       = var.aws_endpoint
+    secretsmanager = var.aws_endpoint
+    lambda         = var.aws_endpoint
+    apigateway     = var.aws_endpoint
+    apigatewayv2   = var.aws_endpoint
+    ecr            = var.aws_endpoint
+    iam            = var.aws_endpoint
+    sts            = var.aws_endpoint
+    sqs            = var.aws_endpoint
+    sns            = var.aws_endpoint
+    s3             = var.aws_endpoint
   }
 }

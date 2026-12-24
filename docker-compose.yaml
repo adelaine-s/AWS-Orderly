@@ -35,7 +35,7 @@ services:
       - jenkins
     environment:
       JENKINS_URL: http://jenkins:8080
-      JENKINS_AGENT_NAME: docker-agent
+      JENKINS_AGENT_NAME: orderly-agent
       JENKINS_SECRET: ${JENKINS_SECRET}
     group_add:
       - "0" #lets the jenkins user use the docker desktop socket

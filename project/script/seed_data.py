@@ -2,7 +2,7 @@ import boto3, os
 
 db = boto3.resource(
     "dynamodb", 
-    endpoint_url= os.environ["FLOCI_ENDPOINT"],
+    endpoint_url= os.environ.get("FLOCI_ENDPOINT") or None,
 )
 
 products = db.Table("products")

@@ -1,5 +1,5 @@
 resource "aws_sqs_queue" "order_queue" {
-  name                      = "order-queue.fifo"
+  name                      = "${var.prefix}-order-queue.fifo"
   fifo_queue                = true
   delay_seconds             = 0
   max_message_size          = 2048
@@ -14,7 +14,7 @@ resource "aws_sqs_queue" "order_queue" {
 }
 
 resource "aws_sqs_queue" "terraform_queue_deadletter" {
-    name       = "order-queue-dlq.fifo"                     
+    name       = "${var.prefix}-order-queue-dlq.fifo"                     
     fifo_queue = true
 }
 

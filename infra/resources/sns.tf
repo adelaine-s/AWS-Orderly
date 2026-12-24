@@ -1,5 +1,5 @@
 resource "aws_sns_topic" "new_order" {
-  name            = "order-system-notifications"
+  name            = "${var.prefix}-order-notifications"
   delivery_policy = <<EOF
 {
   "http": {
@@ -22,11 +22,11 @@ EOF
 }
 
 resource "aws_sqs_queue" "notification" {
-  name = "order-notification-queue"
+  name = "${var.prefix}-order-notification-queue"
 }
 
 resource "aws_sqs_queue" "analytics" {
-  name = "order-analytics-queue"
+  name = "${var.prefix}-order-analytics-queue"
 }
 
 resource "aws_sns_topic_subscription" "notification" {

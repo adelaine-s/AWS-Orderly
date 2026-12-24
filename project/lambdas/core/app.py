@@ -1,10 +1,11 @@
 import json, uuid, os, boto3
 from decimal import Decimal
 
-ENDPOINT = os.environ["FLOCI_ENDPOINT"]
-db = boto3.resource("dynamodb", endpoint_url=ENDPOINT, region_name="us-east-1")
+ENDPOINT = os.environ.get("FLOCI_ENDPOINT") or None
 
-sqs = boto3.client("sqs",endpoint_url=ENDPOINT, region_name="us-east-1")
+db = boto3.resource("dynamodb", endpoint_url=ENDPOINT, region_name=os.environ["REGION"])
+sqs = boto3.client("sqs",endpoint_url=ENDPOINT, region_name=os.environ["REGION"])
+
 QUEUE_URL=os.environ["ORDER_QUEUE_URL"]
 
 PRODUCTS = db.Table("products")
